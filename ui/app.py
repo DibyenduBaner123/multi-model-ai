@@ -1,14 +1,27 @@
 import streamlit as st
-import requests
 from PIL import Image
 import pandas as pd
 import os
+import torch
+import json
 
-API_URL = "http://127.0.0.1:8001"
+import sys
+import os
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+from app.models.model_router import ModelRouter
+from app.utils.preprocessing import preprocess_image
 
 st.set_page_config(page_title="Multi-Model AI Dashboard", layout="wide")
 
 st.title("🧠 Multi-Model AI Dashboard")
+
+# 🔥 LOAD MODELS ONLY ONCE
+@st.cache_resource
+def load_router():
+    return ModelRouter()
+
+router = load_router()
 
 # Sidebar
 option = st.sidebar.selectbox(
@@ -20,8 +33,8 @@ option = st.sidebar.selectbox(
         "Classification Report",
         "Model Info",
         "Final Comparison",
-        "Feature Visualization",   # ✅ NEW
-        "Loss Comparison"          # ✅ NEW
+        "Feature Visualization",
+        "Loss Comparison"
     ]
 )
 
@@ -48,16 +61,14 @@ if option == "Prediction":
 
             if st.button("Predict Single"):
                 with st.spinner("Predicting..."):
-                    try:
-                        files = {"file": uploaded_file.getvalue()}
-                        res = requests.post(f"{API_URL}/predict/{model_name}", files=files)
+                    tensor = preprocess_image(image)
 
-                        if res.status_code == 200:
-                            st.success(f"Prediction: {res.json()['prediction']}")
-                        else:
-                            st.error("Prediction failed")
-                    except:
-                        st.error("Backend not running")
+                    model = router.models[model_name]
+                    output = model(tensor)
+
+                    pred = torch.argmax(output, dim=1).item()
+
+                    st.success(f"Prediction: {pred}")
 
         # 🔹 All model prediction
         with col2:
@@ -65,22 +76,24 @@ if option == "Prediction":
 
             if st.button("Predict All"):
                 with st.spinner("Running all models..."):
-                    try:
-                        files = {"file": uploaded_file.getvalue()}
-                        res = requests.post(f"{API_URL}/predict_all", files=files)
+                    tensor = preprocess_image(image)
 
-                        if res.status_code == 200:
-                            results = res.json()
+                    results = {}
 
-                            for model, data in results.items():
-                                st.write(
-                                    f"{model.upper()} → {data['prediction']} "
-                                    f"(Confidence: {data['confidence']*100:.2f}%)"
-                                )
-                        else:
-                            st.error("Multi-model prediction failed")
-                    except:
-                        st.error("Backend not running")
+                    for name, model in router.models.items():
+                        output = model(tensor)
+                        prob = torch.softmax(output, dim=1)
+
+                        pred = torch.argmax(prob, dim=1).item()
+                        conf = prob[0][pred].item()
+
+                        results[name] = (pred, conf)
+
+                    for model, (pred, conf) in results.items():
+                        st.write(
+                            f"{model.upper()} → {pred} "
+                            f"(Confidence: {conf*100:.2f}%)"
+                        )
 
 # ------------------ 2. CONFUSION MATRIX ------------------
 elif option == "Confusion Matrix":
@@ -160,23 +173,19 @@ elif option == "Final Comparison":
     st.subheader("📊 Model Comparison")
 
     try:
-        res = requests.get(f"{API_URL}/metrics")
+        with open("metrics/metrics.json") as f:
+            metrics = json.load(f)
 
-        if res.status_code == 200:
-            metrics = res.json()
-            df = pd.DataFrame(metrics).T
+        df = pd.DataFrame(metrics).T
 
-            st.write("### Accuracy Comparison")
-            st.bar_chart(df["accuracy"])
+        st.write("### Accuracy Comparison")
+        st.bar_chart(df["accuracy"])
 
-            st.write("### Full Metrics")
-            st.dataframe(df)
-
-        else:
-            st.error("Could not fetch metrics")
+        st.write("### Full Metrics")
+        st.dataframe(df)
 
     except:
-        st.error("Backend not running")
+        st.error("Metrics file missing")
 
 # ------------------ 7. FEATURE VISUALIZATION ------------------
 elif option == "Feature Visualization":
@@ -187,7 +196,7 @@ elif option == "Feature Visualization":
     if os.path.exists(path):
         st.image(path, caption="Layer-wise Feature Extraction")
     else:
-        st.warning("feature_maps.png not found in metrics folder")
+        st.warning("feature_maps.png not found")
 
 # ------------------ 8. LOSS COMPARISON ------------------
 elif option == "Loss Comparison":
@@ -198,4 +207,4 @@ elif option == "Loss Comparison":
     if os.path.exists(path):
         st.image(path, caption="Model Loss Comparison")
     else:
-        st.warning("loss_comparison.png not found in metrics folder")
+        st.warning("loss_comparison.png not found")

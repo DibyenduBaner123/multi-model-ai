@@ -6,10 +6,8 @@ import torchvision.transforms as transforms
 import numpy as np
 
 def preprocess_image(image):
-    # Convert to grayscale
     image = image.convert("L")
 
-    # 🔥 AUTO-INVERSION LOGIC (BONUS)
     img_array = np.array(image)
     if np.mean(img_array) > 127:
         image = ImageOps.invert(image)
@@ -18,7 +16,7 @@ def preprocess_image(image):
         transforms.Resize((64, 64)),
         transforms.Grayscale(num_output_channels=3),
         transforms.ToTensor(),
-        transforms.Normalize((0.5,), (0.5,))
+        transforms.Normalize((0.5, 0.5, 0.5), (0.5, 0.5, 0.5))
     ])
 
     return transform(image).unsqueeze(0)
