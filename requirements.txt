@@ -1,11 +1,10 @@
-torch
-torchvision
-fastapi
-uvicorn
+tstreamlit
+torch==2.0.1
+torchvision==0.15.2
 pillow
-streamlit
-requests
+numpy
+gdown
+pandas
 scikit-learn
 matplotlib
 seaborn
-python-multipart
